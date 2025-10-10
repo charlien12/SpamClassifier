@@ -1,35 +1,49 @@
-# app.py
 import streamlit as st
-import pickle
-import re
-from sklearn.feature_extraction.text import TfidfVectorizer
+import os
+import joblib
+import pandas as pd
 
-# Load model and vectorizer
-model = pickle.load(open("spam_model.pkl", "rb"))
-vectorizer = pickle.load(open("vectorizer.pkl", "rb"))
+# ----------------------- PAGE CONFIG -----------------------
+st.set_page_config(page_title='📩 SMS Spam Classifier', layout='centered')
 
-# Text cleaning function
-def clean_text(text):
-    text = text.lower()
-    text = re.sub(r'\W', ' ', text)
-    text = re.sub(r'\s+', ' ', text)
-    return text.strip()
+# ----------------------- PATHS ------------------------------
+MODELS_DIR = 'models'
+model_path = os.path.join(MODELS_DIR, 'spam_model.joblib')
+vectorizer_path = os.path.join(MODELS_DIR, 'vectorizer.joblib')
+label_encoder_path = os.path.join(MODELS_DIR, 'label_encoder.joblib')
 
-# Streamlit UI
-st.title("📧 Spam/Ham Email Classifier")
-st.write("Enter a message below to check if it's **Spam** or **Ham**!")
+# ----------------------- TITLE ------------------------------
+st.title("📩 SMS Spam Classifier")
+st.write("Type a message below to check whether it is **HAM** or **SPAM**.")
 
-input_msg = st.text_area("Enter your message here:")
+# ----------------------- LOAD MODEL -------------------------
+if not os.path.exists(model_path):
+    st.error("⚠️ Model not found! Please run `python train_model.py` first.")
+    st.stop()
 
-if st.button("Predict"):
-    if input_msg.strip() == "":
-        st.warning("Please enter a message.")
+model = joblib.load(model_path)
+vectorizer = joblib.load(vectorizer_path)
+label_encoder = joblib.load(label_encoder_path)
+
+# Sidebar info
+model_name = type(model).__name__
+st.sidebar.success(f"✅ Model Loaded: {model_name}")
+
+# ----------------------- SINGLE MESSAGE PREDICTION -----------------------
+message = st.text_area("✉️ Enter your message here:", height=150, placeholder="Type your SMS message...")
+
+if st.button("Check Message"):
+    if message.strip() == "":
+        st.warning("Please enter a message before predicting.")
     else:
-        cleaned = clean_text(input_msg)
-        vectorized = vectorizer.transform([cleaned])
-        prediction = model.predict(vectorized)[0]
+        # Transform and predict
+        X = vectorizer.transform([message])
+        pred = model.predict(X)[0]
+        prob = model.predict_proba(X)[0]
+        label = label_encoder.inverse_transform([pred])[0]
 
-        if prediction == 1:
-            st.error("🚨 This message is **SPAM**!")
+        # Show HAM or SPAM clearly
+        if label.lower() == "spam":
+            st.error("🚨 This message is classified as **SPAM** ❌")
         else:
-            st.success("✅ This message is **HAM (Not Spam)**.")
+            st.success("✅ This message is classified as **HAM (Not Spam)** 💬")

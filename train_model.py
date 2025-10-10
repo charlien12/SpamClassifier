@@ -1,66 +1,44 @@
-# ==========================
-# Spam Classifier Tool (Beginner-Friendly)
-# ==========================
-
-# 0️⃣ Import libraries
 import pandas as pd
-import pickle
-from sklearn.model_selection import train_test_split, GridSearchCV, cross_val_score
+import os
+import numpy as np
+from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.metrics import accuracy_score
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, accuracy_score, confusion_matrix
+from sklearn.preprocessing import LabelEncoder
+import joblib
+MODELS_DIR = 'models'
+spam_df=pd.read_csv('data/spam.csv',encoding='ISO-8859-1')
+spam_df.drop(columns=['Unnamed: 2','Unnamed: 3','Unnamed: 4'],inplace=True)
+spam_df.rename(columns={'v1':'target','v2':'text'},inplace=True)
 
-# 1️⃣ Load dataset
-# Dataset contains SMS messages labeled as 'ham' (not spam) or 'spam'
-url = "https://raw.githubusercontent.com/justmarkham/pycon-2016-tutorial/master/data/sms.tsv"
-data = pd.read_csv(url, sep='\t', header=None, names=['label', 'message'])
+le=LabelEncoder()
+spam_df['target']=le.fit_transform(spam_df['target'])
 
-# Convert labels to numeric values: 0 = ham, 1 = spam
-data['label'] = data['label'].map({'ham': 0, 'spam': 1})
+# Train/ Test Split
+X=spam_df['text']
+Y=spam_df['target']
+X_train,X_test,Y_Train,Y_test=train_test_split(X,Y,random_state=42,test_size=0.2,stratify=Y)
 
-# Check how many spam and ham messages we have
-print("Class distribution:")
-print(data['label'].value_counts())
+# Vectorizer
+vectorizer=TfidfVectorizer(stop_words='english',max_df=1.0,min_df=1,ngram_range=(1,2))
+X_train_df=vectorizer.fit_transform(X_train)
+X_test_tfidf = vectorizer.transform(X_test)
 
-# 2️⃣ Split data into training and testing sets
-# 80% for training, 20% for testing
-# stratify ensures the class distribution remains the same in train/test
-X_train, X_test, y_train, y_test = train_test_split(
-    data['message'], data['label'], test_size=0.2, random_state=42, stratify=data['label']
-)
 
-# 3️⃣ TF-IDF Vectorization
-# Converts text messages into numeric vectors that the model can understand
-vectorizer = TfidfVectorizer(stop_words='english', max_df=0.7)
-X_train_vec = vectorizer.fit_transform(X_train)  # Learn vocabulary + transform training data
-X_test_vec = vectorizer.transform(X_test)        # Transform test data using same vocabulary
+# Train model
+log_reg = LogisticRegression(max_iter=1000, class_weight='balanced')
+log_reg.fit(X_train_df, Y_Train)
+y_pred_lr = log_reg.predict(X_test_tfidf)
+acc_lr = accuracy_score(Y_test, y_pred_lr)
+print("\n===== Logistic Regression (Balanced) =====")
+print(f"Accuracy: {acc_lr:.4f}")
+print(classification_report(Y_test, y_pred_lr, target_names=le.classes_))
+print('Confusion matrix:\n', confusion_matrix(Y_test, y_pred_lr))
 
-# 4️⃣ Hyperparameter tuning using GridSearchCV
-# MultinomialNB has a parameter 'alpha' which controls smoothing
-param_grid = {'alpha': [0.1, 0.5, 1.0, 2.0]}
+joblib.dump(log_reg, os.path.join(MODELS_DIR, 'spam_model.joblib'))
+joblib.dump(vectorizer, os.path.join(MODELS_DIR, 'vectorizer.joblib'))
+joblib.dump(le, os.path.join(MODELS_DIR, 'label_encoder.joblib'))
 
-# GridSearchCV will try all values of alpha and pick the best one using 5-fold CV
-grid_search = GridSearchCV(MultinomialNB(), param_grid, cv=5, scoring='accuracy', n_jobs=-1)
-grid_search.fit(X_train_vec, y_train)
 
-# Show the best alpha found
-print(f"✅ Best alpha found: {grid_search.best_params_['alpha']}")
-
-# Use the best model found
-model = grid_search.best_estimator_
-
-# 5️⃣ Cross-validation score on training data
-cv_scores = cross_val_score(model, X_train_vec, y_train, cv=5)
-print(f"Cross-validation scores: {cv_scores}")
-print(f"Average CV score: {cv_scores.mean():.4f}")
-
-# 6️⃣ Evaluate the model on test data
-y_pred = model.predict(X_test_vec)
-acc = accuracy_score(y_test, y_pred)
-print(f"Final Test Accuracy: {acc:.4f}")
-
-# 7️⃣ Save trained model and vectorizer for future use
-pickle.dump(model, open("spam_model.pkl", "wb"))       # Save the model
-pickle.dump(vectorizer, open("vectorizer.pkl", "wb"))  # Save the TF-IDF vectorizer
-
-print("✅ Model and vectorizer saved successfully!")
+print('Saved best model and artifacts to models/')

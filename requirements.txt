@@ -1,6 +1,4 @@
-streamlit
-scikit-learn
 pandas
-nltk
-imbalanced-learn
-
+numpy
+scikit-learn
+streamlit
